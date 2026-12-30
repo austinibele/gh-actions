@@ -32,7 +32,7 @@ inputs:
     required: false
     default: 'python'
   runtime_version:
-    description: 'Runtime version override. Defaults: python -> python_version or 3.12; node -> 22.'
+    description: 'Runtime version override. Defaults: python -> python_version or 3.12; node -> 24.'
     required: false
     default: ''
   build_directory:

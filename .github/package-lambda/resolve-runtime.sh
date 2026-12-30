@@ -26,7 +26,7 @@ case "${RUNTIME:-python}" in
     write_output "version" "$version"
     ;;
   node)
-    version="${RUNTIME_VERSION:-22}"
+    version="${RUNTIME_VERSION:-24}"
     write_output "runtime" "node"
     write_output "version" "$version"
     ;;
