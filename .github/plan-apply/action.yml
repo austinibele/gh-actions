@@ -29,6 +29,10 @@ inputs:
   backend_config_file:
     description: 'Backend config path relative to terraform_directory. Default env/backend_s3_${env}.hcl'
     required: false
+  block_deletes:
+    description: 'When true, plan first and stop before apply if the plan deletes or replaces anything except an aws_ecs_task_definition (which follows an app deploy) or a replaced aws_ecr_lifecycle_policy'
+    required: false
+    default: 'false'
 
 runs:
   using: "composite"
@@ -115,8 +119,25 @@ runs:
     - name: Terraform Apply
       working-directory: ${{ inputs.terraform_directory }}
       shell: bash
+      env:
+        BLOCK_DELETES: ${{ inputs.block_deletes }}
       run: |
         set -Eeuo pipefail
         echo "Terraform version: $(terraform version | head -n1)"
-        echo "Applying terraform plan..."
-        terraform apply -auto-approve
+        if [ "$BLOCK_DELETES" != "true" ]; then
+          echo "Applying terraform plan..."
+          terraform apply -auto-approve
+          exit 0
+        fi
+        work="$(mktemp -d)"
+        trap 'rm -rf "$work"' EXIT
+        terraform plan -input=false -out="$work/tfplan"
+        terraform show -json "$work/tfplan" > "$work/tfplan.json"
+        unexpected='(.resource_changes // [])[] | select((.change.actions|index("delete")) and .type != "aws_ecs_task_definition" and ((.type == "aws_ecr_lifecycle_policy" and (.change.actions|index("create"))) | not))'
+        if ! jq -e "[${unexpected}] | length == 0" "$work/tfplan.json" > /dev/null; then
+          echo "::error::The plan deletes or replaces resources other than aws_ecs_task_definition or aws_ecr_lifecycle_policy; apply is blocked."
+          jq -r "${unexpected} | \"  \(.address) \(.change.actions | join(\"/\"))\"" "$work/tfplan.json"
+          exit 1
+        fi
+        echo "No unexpected deletes. Applying terraform plan..."
+        terraform apply -input=false "$work/tfplan"
